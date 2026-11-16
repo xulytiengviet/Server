@@ -1,0 +1,19 @@
+{
+  "name": "bila-ai-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Vietnamese voice AI server: Gemini ASR, DeepSeek/Ollama LLM, VieNeu TTS and XiaoZhi v1 bridge",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/server.js",
+    "dev": "node --env-file-if-exists=.env src/server.js",
+    "test": "node --test",
+    "check": "node --check src/server.js && node --check src/providers.js && node --check src/xiaozhi.js && node --check public/app.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0",
+    "opusscript": "^0.1.1"
+  },
+  "license": "MIT"
+}
