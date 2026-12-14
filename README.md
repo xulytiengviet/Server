@@ -1,4 +1,4 @@
-# BilaVoice Server 2.0 · Tiếng nói tiếng Việt
+# BilaVoice Server 2.1 · Tiếng nói tiếng Việt
 
 [Demo](https://xulytiengviet.github.io/bilavoice2.0.0/) · [Lõi dùng chung](https://github.com/xulytiengviet/bilavoice2.0.0) · [IR v2, ngoại lệ và BitNet.cpp](https://github.com/xulytiengviet/bilavoice2.0.0/blob/main/docs/SPEECH-IR.md)
 
@@ -17,7 +17,7 @@ npm test
 npm start
 ```
 
-Trên Windows có thể dùng `py -3 tools/prepare.py` thay cho lệnh setup. Mở http://127.0.0.1:3000/voice/. Sau khi chuẩn bị có thể khởi động lại không cần mạng. Để dùng khi cả máy chủ dừng, bấm **Tải bản ngoại tuyến** trong Chrome, đợi lưu xong và mở lại địa chỉ cũ. Khoảng 240 MiB được lưu trong hồ sơ trình duyệt. Chép lời từ micro cần quyền truy cập micro và HTTPS hoặc localhost.
+Trên Windows có thể dùng `py -3 tools/prepare.py` thay cho lệnh setup. Mở http://127.0.0.1:3000/voice/. Sau khi chuẩn bị có thể khởi động lại không cần mạng. BilaVoice 4.2 tự lưu khoảng 176 MiB và khởi tạo hai giọng ở cửa sổ Chrome khi mở /voice/. Đợi báo **Cả hai giọng đã sẵn sàng**, rồi có thể đọc lại tại địa chỉ cũ khi mất mạng. Dùng **Ctrl + Enter** để đọc và **Esc** để dừng. Nếu Chrome cung cấp nút **Cài ứng dụng**, có thể mở giao diện kiểu WinForms trong cửa sổ riêng. Khi cần chép lời ngoại tuyến, bấm **Tải bản ngoại tuyến** và đợi lưu xong, tổng cộng khoảng 240 MiB. Nếu xóa dữ liệu của trang, cần tải lại. Việc nạp trước áp dụng cho trình duyệt, API phía máy chủ vẫn khởi tạo mô hình khi có yêu cầu đầu tiên. Chép lời từ micro cần quyền truy cập micro và HTTPS hoặc localhost.
 
 Mặc định chỉ nghe tại 127.0.0.1. Khi triển khai qua mạng, cấu hình HTTPS ở reverse proxy và đặt SERVER_TOKEN bí mật tối thiểu 24 ký tự. Dùng header `Authorization: Bearer <token>` cho mọi POST. Không đặt khóa trong URL. Trang tĩnh và /api/health công khai. Các lệnh dưới đây dùng mặc định cục bộ. Với Docker, dùng `docker build -t bilavoice .` và `docker run --rm -e SERVER_TOKEN -p 127.0.0.1:3000:3000 bilavoice` sau khi đặt biến môi trường.
 

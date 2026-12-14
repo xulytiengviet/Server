@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 import {about,site,manifest,encode,p2g,restore,speak,transcribe,legacy} from './speech.js';
 
 const mime={'.html':'text/html; charset=utf-8','.mjs':'text/javascript','.js':'text/javascript',
-  '.css':'text/css','.json':'application/json','.tsv':'text/tab-separated-values; charset=utf-8',
+  '.webmanifest':'application/manifest+json','.css':'text/css','.json':'application/json','.tsv':'text/tab-separated-values; charset=utf-8',
   '.txt':'text/plain; charset=utf-8','.wasm':'application/wasm','.svg':'image/svg+xml'};
 const MiB=1024*1024;
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};

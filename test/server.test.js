@@ -29,6 +29,11 @@ test('serve only the staged application and valid WASM MIME type',async t=>{
   assert.equal((await get('/voice/package.json')).status,404);
   assert.equal((await get('/voice/toString')).status,404);
   assert.equal((await get('/voice/speech/ir.mjs')).headers.get('content-type'),'text/javascript');
+  const manifest=await get('/voice/manifest.webmanifest');
+  assert.equal(manifest.headers.get('content-type'),'application/manifest+json');
+  const app=await manifest.json();
+  assert.equal(app.start_url,'./');
+  assert.equal(app.display,'standalone');
   const wasm=await get('/voice/runtime/ort-wasm-simd-threaded.wasm');
   assert.equal(wasm.headers.get('content-type'),'application/wasm');
   await wasm.body.cancel();

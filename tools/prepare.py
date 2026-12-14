@@ -4,7 +4,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-REV = "6b1e25701c4c990baec95fbc806b9a9e08c3ff00"
+REV = "c80747993bc607189441395f5fea2488625392f0"
 DEST = ROOT / ".runtime" / REV
 URL = "https://github.com/xulytiengviet/bilavoice2.0.0.git"
 

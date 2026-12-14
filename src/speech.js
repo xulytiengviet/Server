@@ -14,7 +14,7 @@ const {makeWav,recoverWav}=await load('speech/wav.mjs');
 const {createSynth}=await load('speech/tts.mjs');
 const {default:codec}=await load('vendor/cvnss4_0_converter.v5.js');
 const engine=await createEngine(codec,(await asset('data/registry-v1.tsv')).toString('utf8'));
-export const about={ok:true,version:'2.0.0',schema:'bila.speech-ir/2',table:tableId,
+export const about={ok:true,version:'2.1.0',schema:'bila.speech-ir/2',table:tableId,
   codes:engine.size,voices:['NF','NM1'],asr:'PhoWhisper-tiny',sampleRate:24000};
 export const manifest=JSON.parse(await asset('files.json'));
 let synth,recognizer,active=false;
