@@ -87,12 +87,16 @@ export async function transcribe(audio, mimeType, provider = config.asr) {
   throw new ProviderError('ASR không được hỗ trợ', 400);
 }
 
-export async function synthesize(text) {
+export async function synthesize(text, slot) {
+  if (slot !== undefined && !['male','female'].includes(slot)) throw new ProviderError('Chỉ chấp nhận male/female', 400);
+  const voice = slot ? process.env[slot === 'male' ? 'VIENEU_VOICE_MALE' : 'VIENEU_VOICE_FEMALE'] : (process.env.VIENEU_VOICE || 'Ngọc Lan');
+  if (!voice) throw new ProviderError('Chưa cấu hình giọng tiếng Việt theo slot', 422);
+  if (slot && process.env.VIENEU_VOICE_MALE === process.env.VIENEU_VOICE_FEMALE) throw new ProviderError('Hai slot phải dùng hai giọng khác nhau', 422);
   requireKey(process.env.VIENEU_API_KEY, 'VIENEU_API_KEY');
   if (text.length > config.maxTtsChars) text = text.slice(0, config.maxTtsChars);
   const res = await fetchChecked('https://api.vieneu.io/api/v1/audio/speech', {
     method: 'POST', headers: { authorization: `Bearer ${process.env.VIENEU_API_KEY}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ input: text, voice: process.env.VIENEU_VOICE || 'Ngọc Lan', response_format: 'mp3' })
+    body: JSON.stringify({ input: text, voice, response_format: 'mp3' })
   }, 120000);
   return Buffer.from(await res.arrayBuffer());
 }

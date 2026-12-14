@@ -73,3 +73,6 @@ npm run check
 Use `docker build -t bila-server .` and `docker run --rm -p 127.0.0.1:3000:3000 --env-file .env bila-server` for local Docker deployment; configure your cloud reverse proxy for `wss` / WebSocket upgrades.
 
 License: MIT. Built as an independently authored gateway; does not copy XiaoZhi server source code.
+
+## BilaVoice Speech IR v4
+Focused local demo: `/voice/` (HTTPS or localhost for offline cache/microphone). Exact CQN/CVNSS source payload; orthographic syllable candidates; CRC-checked 27-FSK WAV is data, not human speech. New authenticated routes: POST /api/voice/ir, /api/voice/restore, /api/voice/wav, /api/voice/decode. See [docs/SPEECH-IR.md](docs/SPEECH-IR.md). Existing robot/chat routes retained for compatibility, not loaded by focused demo.

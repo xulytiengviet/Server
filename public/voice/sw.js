@@ -1,0 +1,4 @@
+const CACHE='bila-speech-v4-1',FILES=['./','./index.html','./reading.html','./assets/speech.css','./assets/speech.js','./src/core.js','./src/audio.js','./src/speech-ir.js','./vendor/cvnss4_0_converter.v5.js'];
+self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(FILES)).then(()=>self.skipWaiting())));
+self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('bila-speech-')&&k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
+self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||!FILES.some(f=>new URL(f,self.registration.scope).href===e.request.url))return;e.respondWith(caches.open(CACHE).then(async c=>(await c.match(e.request))||fetch(e.request)));});

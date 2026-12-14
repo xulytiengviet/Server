@@ -8,6 +8,7 @@ import { config, asrProviders, llmProviders, modes, publicConfig } from './confi
 import { chat, transcribe, synthesize, ProviderError, UsageMeter } from './providers.js';
 import { planRobot } from './robot.js';
 import { handleXiaozhi } from './xiaozhi.js';
+import BilaIR from '../public/voice/src/speech-ir.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const stats = new UsageMeter();
@@ -51,6 +52,14 @@ async function route(req, res) {
     catch { respond(res, 404, { error: 'Không tìm thấy tệp' }); }
     return;
   }
+  if (req.method === 'GET' && url.pathname === '/voice') { res.writeHead(308,{location:'/voice/'});res.end();return; }
+  const voiceFiles = {'':'index.html','index.html':'index.html','reading.html':'reading.html','sw.js':'sw.js','assets/speech.css':'assets/speech.css','assets/speech.js':'assets/speech.js','src/core.js':'src/core.js','src/audio.js':'src/audio.js','src/speech-ir.js':'src/speech-ir.js','vendor/cvnss4_0_converter.v5.js':'vendor/cvnss4_0_converter.v5.js'};
+  if(req.method==='GET'&&url.pathname.startsWith('/voice/')){
+    const key=url.pathname.slice(7);
+    if(!Object.hasOwn(voiceFiles,key))return respond(res,404,{error:'Không tìm thấy tệp'});
+    const filename=voiceFiles[key],type=filename.endsWith('.html')?'text/html':filename.endsWith('.css')?'text/css':'text/javascript';
+    try{const data=await readFile(path.join(root,'voice',filename));res.writeHead(200,{'content-type':type+'; charset=utf-8','cache-control':'no-cache'});res.end(data);}catch{return respond(res,404,{error:'Không tìm thấy tệp'});}return;
+  }
   if (!url.pathname.startsWith('/api/')) return respond(res, 404, { error: 'Không tìm thấy endpoint' });
   if (!authorized(req)) return respond(res, 401, { error: 'API token không hợp lệ' });
   if (!checkRate(req)) return respond(res, 429, { error: 'Quá nhiều yêu cầu; hãy thử lại sau' });
@@ -60,6 +69,20 @@ async function route(req, res) {
     if (req.method === 'POST' && url.pathname === '/api/robot/plan') {
       const data = JSON.parse((await readBody(req, 4000)).toString());
       return respond(res, 200, planRobot(data.text));
+    }
+    if (req.method === 'POST' && ['/api/voice/ir','/api/voice/wav','/api/voice/restore'].includes(url.pathname)) {
+      const d=JSON.parse((await readBody(req,65536)).toString('utf8'));
+      let ir;
+      try{ir=url.pathname==='/api/voice/restore'?BilaIR.p2g(d):BilaIR.g2p(d.text,d.kind??'cqn');}
+      catch(e){throw new ProviderError(e.message,400);}
+      if(url.pathname!=='/api/voice/wav')return respond(res,200,ir);
+      const audio=Buffer.from(BilaIR.toWav(ir));
+      res.writeHead(200,{'content-type':'audio/wav','cache-control':'no-store','content-length':audio.length});res.end(audio);return;
+    }
+    if (req.method === 'POST' && url.pathname === '/api/voice/decode') {
+      const b=await readBody(req,9*1024*1024);
+      try{return respond(res,200,BilaIR.fromWav(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)));}
+      catch(e){throw new ProviderError(e.message,400);}
     }
     if (req.method === 'POST' && url.pathname === '/api/chat') {
       const data = JSON.parse((await readBody(req, 25000)).toString());
@@ -82,7 +105,7 @@ async function route(req, res) {
       const data = JSON.parse((await readBody(req, 6000)).toString());
       if (typeof data.text !== 'string' || !data.text.trim() || data.text.length > config.maxTtsChars) throw new ProviderError('Nội dung TTS không hợp lệ hoặc quá dài', 400);
       if (config.tts === 'off') throw new ProviderError('TTS đang tắt', 422);
-      const audio = await synthesize(data.text);
+      const audio = await synthesize(data.text, data.voice);
       res.writeHead(200, { 'content-type': 'audio/mpeg', 'cache-control': 'no-store', 'content-length': audio.length }); res.end(audio); return;
     }
     return respond(res, 404, { error: 'Không tìm thấy endpoint' });
