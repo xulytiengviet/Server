@@ -1,4 +1,4 @@
-name: Voice core CI
+name: Local Vietnamese speech CI
 on:
   push:
     branches: [main]
@@ -8,12 +8,24 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm install --ignore-scripts
-      - run: npm test
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci --ignore-scripts --no-audit
+      - run: npm run setup
       - run: npm run check
-      - run: node --check public/voice/assets/speech.js && node --check public/voice/assets/g2p-runtime.mjs
+      - name: Serve Chrome under /voice/, test offline recognition and replay its WAV through the API
+        run: |
+          npm install --no-save --ignore-scripts --no-audit playwright-core@1.66.0
+          node src/server.js &
+          pid=$!
+          trap 'kill "$pid"' EXIT
+          engine=".runtime/$(cat .runtime/version)"
+          DEMO=http://127.0.0.1:3000/voice/ CHROME_PATH="$(command -v google-chrome)" node "$engine/tests/chrome.mjs"
+          BV_CHROME_WAV=build/NF.wav npm test

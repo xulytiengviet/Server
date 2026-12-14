@@ -1,78 +1,51 @@
-# Bila AI Server 1.0
+# BilaVoice Server 2.0 · Tiếng nói tiếng Việt
 
-A self-hostable Vietnamese voice gateway inspired by [XiaoZhi ESP32](https://github.com/78/xiaozhi-esp32): **Google Gemini Audio / Whisper-compatible STT → DeepSeek Flash, Ollama, Gemini or OpenRouter LLM → VieNeu TTS or browser speech**. Modes: chat, English tutor, Vietnamese-English interpreter, and simulated robot Task IR.
+[Demo](https://xulytiengviet.github.io/bilavoice2.0.0/) · [Lõi dùng chung](https://github.com/xulytiengviet/bilavoice2.0.0) · [IR v2, ngoại lệ và BitNet.cpp](https://github.com/xulytiengviet/bilavoice2.0.0/blob/main/docs/SPEECH-IR.md)
 
-> **Important:** [VieNeu Cloud API](https://docs.vieneu.io/docs/cloud-api/quickstart/) provides **Text-to-Speech**, not documented Speech-to-Text. The recognition providers in this release are Google Gemini Audio and an OpenAI-compatible Whisper service. Do not confuse the VieNeu `/mcp` endpoint with an ASR endpoint.
+Long Ngo phát triển. Mã ứng dụng MIT. **V-TTS dùng theo CC BY-NC 4.0, chỉ dành cho mục đích phi thương mại**. Xem [ghi công](https://github.com/xulytiengviet/bilavoice2.0.0/blob/main/NOTICE.txt) và điều kiện riêng của codec, dữ liệu cùng mô hình.
 
-## Quick start (Node.js 22+)
+Máy chủ chạy tự quản, chỉ phục vụ tổng hợp giọng nói, nhận dạng và chuyển đổi chữ–âm vị. Dùng chung phiên bản BilaVoice được cố định trong [tools/prepare.py](tools/prepare.py). Không cần khóa dịch vụ AI. Trang /voice/ tự suy luận trên thiết bị người dùng. Gọi API trực tiếp thì dữ liệu được xử lý trên máy chủ này. API không ghi nội dung ra tệp hoặc nhật ký.
 
-```bash
-git clone https://github.com/xulytiengviet/Server.git
-cd Server
-npm install
-cp .env.example .env
-# Edit .env. Keep it private. Enter your own API keys.
-node --env-file=.env src/server.js
-```
+## Cài đặt lần đầu
 
-On Windows PowerShell, run `Copy-Item .env.example .env` and then `node --env-file=.env src/server.js`. Open <http://localhost:3000>. Enter `SERVER_TOKEN` on the UI (the token stays in browser `sessionStorage` and is sent only to your own server); on local-only installations you may remove it to allow requests from loopback.
+Cần Git, Node.js 22.9+, Python 3.10+, curl và Internet khi cài. Chạy trong thư mục kho.
 
-**Low-cost defaults:** Google Gemini Audio for audio transcription (`GOOGLE_API_KEY`), `deepseek-flash` for dialog (`DEEPSEEK_API_KEY`) or `ollama` for zero *API token* cost (local CPU/RAM/electricity still apply); use browser-native TTS for free or configure VieNeu. For completely offline testing, select **Demo offline** for LLM. Note that Google ASR and VieNeu TTS are still cloud calls unless separately disabled/replaced.
-
-```bash
-curl http://127.0.0.1:3000/api/health
-curl -X POST http://127.0.0.1:3000/api/chat \
-  -H 'Authorization: Bearer YOUR_SERVER_TOKEN' -H 'Content-Type: application/json' \
-  -d '{"text":"Xin chào","provider":"deepseek","mode":"chat"}'
-# WAV 16kHz mono:
-curl -X POST 'http://127.0.0.1:3000/api/transcribe?provider=gemini' \
-  -H 'Authorization: Bearer YOUR_SERVER_TOKEN' -H 'Content-Type: audio/wav' \
-  --data-binary @voice.wav
-```
-
-## API surface
-
-| Endpoint | Method | Purpose |
-|---|---|---|
-| `/api/health` | GET | Public liveness |
-| `/api/config` | GET | Available providers / sanitized settings (authenticated) |
-| `/api/usage` | GET | UTC daily usage estimates (authenticated) |
-| `/api/chat` | POST JSON | `text`, optional `mode`, `provider`, `history` |
-| `/api/transcribe?provider=gemini\|whisper` | POST raw WAV/MP3 | Speech to Unicode |
-| `/api/speech` | POST JSON `{ "text": "..." }` | VieNeu MP3 bytes |
-| `/api/robot/plan` | POST JSON | Deterministic fail-closed simulated Task IR |
-| `/xiaozhi` | WebSocket | XiaoZhi protocol v1 raw Opus bridge; see [docs](docs/XIAOZHI.md) |
-
-### Provider configuration
-
-- **ASR: Gemini:** Use Google AI Studio API key with the Gemini `generateContent` audio inlineData interface; `GOOGLE_ASR_MODEL=gemini-2.5-flash` as the stable broadly supported default. High-accuracy dedicated transcription products can be integrated later, but are **not** silently swapped into this endpoint.
-- **ASR: Whisper:** `WHISPER_URL` is a full `/v1/audio/transcriptions` endpoint served by your trusted Whisper-compatible backend. Start your local backend separately and adjust model name as needed.
-- **LLM: DeepSeek:** `https://api.deepseek.com/chat/completions`, default `deepseek-flash`; legacy `deepseek-chat` is retired. See [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/).
-- **LLM: Ollama:** start Ollama, `ollama pull qwen3:1.7b`, `OLLAMA_URL=http://127.0.0.1:11434/v1` and set `LLM_PROVIDER=ollama`. Model is configurable in `.env`; install a model available to your machine.
-- **LLM: OpenRouter:** configure key and exact `OPENROUTER_MODEL` (verify model availability, pricing and privacy before use).
-- **LLM: Gemini:** `GOOGLE_API_KEY`, Gemini Flash-Lite for inexpensive text.
-- **TTS: VieNeu:** server-side API key, `VIENEU_VOICE=Ngọc Lan`, official MP3 endpoint; or browser TTS via `speechSynthesis` (no external API key).
-
-## Security, spending and limitations
-
-- **Never commit `.env`, API keys, or real production device tokens.** Keys stay server-side; public dashboards should be deployed only behind TLS and with `SERVER_TOKEN` set. Add IP allowlisting/reverse-proxy authentication for internet exposure.
-- `HOST=127.0.0.1` default. If binding to another IP/`0.0.0.0`, `SERVER_TOKEN` is required at startup. `wss://` requires an HTTPS reverse proxy; this app does not terminate TLS by itself.
-- Audio body ≤8 MB default; TTS output ≤400 characters; 25 API requests/minute/IP; maximum LLM output 180 tokens default and last 8 chat messages carried per request.
-- Daily USD guard is **only a rough DeepSeek Flash text-token estimate** (using peak cache-miss rates). It is **not authoritative billing**, excludes ASR/TTS and other models, resets after process restart, and can be exceeded by concurrent requests. Set *actual quotas* in provider consoles, and use a persistent counter plus reservation logic before production.
-- Web clients produce valid 16 kHz mono WAV. Browser microphone requires `localhost` or HTTPS. `ScriptProcessorNode` is used for broad Chromium compatibility; replace with AudioWorklet for a production low-latency frontend.
-- XiaoZhi bridge only handles v1 Opus frames; hardware and low-latency VAD/TTS need validation. See [protocol limitations](docs/XIAOZHI.md).
-- Robot instructions are **not** executed. The Safety Gate only emits a bounded, reviewable Task IR and rejects ambiguous commands. No ROS2/MQTT actuator transport is present.
-
-## Tests
-
-```bash
+```sh
+npm ci --ignore-scripts
+npm run setup
 npm test
-npm run check
+npm start
 ```
 
-Use `docker build -t bila-server .` and `docker run --rm -p 127.0.0.1:3000:3000 --env-file .env bila-server` for local Docker deployment; configure your cloud reverse proxy for `wss` / WebSocket upgrades.
+Trên Windows có thể dùng `py -3 tools/prepare.py` thay cho lệnh setup. Mở http://127.0.0.1:3000/voice/. Sau khi chuẩn bị có thể khởi động lại không cần mạng. Để dùng khi cả máy chủ dừng, bấm **Tải bản ngoại tuyến** trong Chrome, đợi lưu xong và mở lại địa chỉ cũ. Khoảng 240 MiB được lưu trong hồ sơ trình duyệt. Chép lời từ micro cần quyền truy cập micro và HTTPS hoặc localhost.
 
-License: MIT. Built as an independently authored gateway; does not copy XiaoZhi server source code.
+Mặc định chỉ nghe tại 127.0.0.1. Khi triển khai qua mạng, cấu hình HTTPS ở reverse proxy và đặt SERVER_TOKEN bí mật tối thiểu 24 ký tự. Dùng header `Authorization: Bearer <token>` cho mọi POST. Không đặt khóa trong URL. Trang tĩnh và /api/health công khai. Các lệnh dưới đây dùng mặc định cục bộ. Với Docker, dùng `docker build -t bilavoice .` và `docker run --rm -e SERVER_TOKEN -p 127.0.0.1:3000:3000 bilavoice` sau khi đặt biến môi trường.
 
-## BilaVoice Speech IR v4
-Focused local demo: `/voice/` (HTTPS or localhost for offline cache/microphone). Exact CQN/CVNSS source payload; orthographic syllable candidates; CRC-checked 27-FSK WAV is data, not human speech. New authenticated routes: POST /api/voice/ir, /api/voice/restore, /api/voice/wav, /api/voice/decode. See [docs/SPEECH-IR.md](docs/SPEECH-IR.md). Existing robot/chat routes retained for compatibility, not loaded by focused demo.
+## API
+
+| Đường dẫn | Đầu vào | Kết quả |
+|---|---|---|
+| GET /api/health | Không có | Bảng, phiên bản, tần số, hai giọng và mô hình nhận dạng |
+| POST /api/v2/ir | JSON `{"text":"Tôi yêu tiếng Việt.","kind":"cqn"}` | ir, source, cqn, cvnss và từng token |
+| POST /api/v2/p2g | JSON `{"phone":"sˈin","profile":"SEA"}` | Danh sách cách viết theo chỉ số choice |
+| POST /api/v2/speech | JSON chứa text và kind hoặc ir, thêm voice và rate | WAV giọng nói có khối bvIR và SHA-256 |
+| POST /api/v2/restore | WAV nguyên vẹn hoặc đối tượng IR JSON | Nguồn gốc, Quốc ngữ, CVNSS4.0 và token |
+| POST /api/v2/transcribe | WAV PCM16 mono hoặc stereo, 8–48 kHz | PhoWhisper-tiny nhận dạng từ mẫu âm thanh, exact luôn bằng false |
+
+Hệ chữ `cqn` hoặc `cvnss`. Giọng miền Bắc `NF` nữ và `NM1` nam. Tốc độ 0,75–1,40. Tối đa 2.400 đơn vị UTF-16 Quốc ngữ mỗi lượt đọc và 12.000 mỗi IR. WAV tối đa 32 MiB, ASR tối đa 5 phút. Mỗi tiến trình chạy một yêu cầu suy luận tại một thời điểm. Khi bận, máy chủ trả HTTP 429. Các thao tác tra cứu vẫn dùng được.
+
+```sh
+curl -fsS http://127.0.0.1:3000/api/v2/speech -H 'Content-Type: application/json' \
+  -d '{"text":"Xin chào, tôi yêu tiếng Việt.","kind":"cqn","voice":"NF","rate":1}' -o speech.wav
+curl -fsS http://127.0.0.1:3000/api/v2/restore -H 'Content-Type: audio/wav' --data-binary @speech.wav
+curl -fsS http://127.0.0.1:3000/api/v2/transcribe -H 'Content-Type: audio/wav' --data-binary @speech.wav
+```
+
+**Khôi phục** đọc IR, không nghe đoán chữ. WAV chứa văn bản có thể đọc lại. SHA-256 phát hiện lỗi, không xác thực tác giả hoặc bảo mật nội dung. **Chép lời** bỏ qua IR kể cả khi có sẵn. Từ đồng âm, chữ hoa, cách đặt dấu, dấu câu và số có thể khác. Kiểm thử theo lô ở lõi khôi phục 19.440/19.440 mã qua IR. Trong đó 2.559 mã chưa có âm vị B27 được giữ bằng mã gốc.
+
+## Chuyển từ 1.x
+
+- `/api/voice/ir`, `/api/voice/restore`, `/api/voice/wav`, `/api/voice/decode` giữ giao thức SDK v1, giới hạn 896 byte UTF-8 và WAV dữ liệu 27-FSK.
+- `/api/speech` và `/api/transcribe` là tên rút gọn của v2, dùng WAV cục bộ. Tắt các cấu hình nhà cung cấp đám mây cũ. Chuyển MP3 sang WAV PCM16 trước khi gọi API hoặc mở tệp trực tiếp trên giao diện Chrome.
+- Phiên bản 2 không chạy hội thoại LLM, điều khiển robot, WebSocket XiaoZhi hoặc dịch vụ đám mây. [Nhánh lưu 1.x](https://github.com/xulytiengviet/Server/tree/archive/before-local-voices-4.1) giữ mã, cấu hình và tài liệu các tính năng cũ.
+- Khi cập nhật, thay REV trong tools/prepare.py, chạy setup và toàn bộ kiểm thử trước khi khởi động lại. Giữ phiên bản cũ để giải mã các IR có digest bảng cũ.

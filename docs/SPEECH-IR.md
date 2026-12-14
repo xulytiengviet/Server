@@ -1,6 +1,0 @@
-# BilaVoice v4 server integration
-Browser demo /voice/ uses identical JS assets vendored from https://github.com/xulytiengviet/bilavoice2.0.0/commit/a748da04a7d1efdfa6f06c34e301d9bea309746b. Existing auth/rate limits apply to APIs. Same-origin demo; no broad CORS. 
-POST /api/voice/ir JSON {"text":"Tiếng Việt","kind":"cqn"} or kind "cvnss". POST /api/voice/restore accepts exported IR JSON and reconstructs source from symbols. POST /api/voice/wav accepts same request as /ir and returns PCM WAV. POST /api/voice/decode accepts raw original WAV (up to 9 MiB), returns IR. Source limit 896 UTF-8 bytes. CRC-16 detects errors, is not cryptographic authentication. Natural TTS/STT cannot guarantee exact inverse. 
-POST /api/speech accepts optional voice "male" or "female"; set VIENEU_VOICE_MALE and VIENEU_VOICE_FEMALE to distinct verified provider voice IDs. Existing default remains for clients omitting voice. No model weights bundled. /api/transcribe uses configured online/local provider; never assume remote service is offline. Native C++/WASM recipe in upstream repository native/. 
-
-Optional G2P loads the upstream pinned Rust WASM and dictionary on explicit request, then caches them. The /voice/ CSP permits WASM and raw.githubusercontent.com only for this demo. No speech model weights bundled.

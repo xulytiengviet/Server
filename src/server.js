@@ -1,127 +1,113 @@
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
-import { timingSafeEqual } from 'node:crypto';
-import { WebSocketServer } from 'ws';
-import { config, asrProviders, llmProviders, modes, publicConfig } from './config.js';
-import { chat, transcribe, synthesize, ProviderError, UsageMeter } from './providers.js';
-import { planRobot } from './robot.js';
-import { handleXiaozhi } from './xiaozhi.js';
-import BilaIR from '../public/voice/src/speech-ir.js';
+import {createReadStream} from 'node:fs';
+import {stat} from 'node:fs/promises';
+import {timingSafeEqual} from 'node:crypto';
+import {pipeline} from 'node:stream/promises';
+import {extname,join,resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {about,site,manifest,encode,p2g,restore,speak,transcribe,legacy} from './speech.js';
 
-const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
-const stats = new UsageMeter();
-const requests = new Map();
-const mime = { '/': 'text/html; charset=utf-8', '/app.js': 'text/javascript; charset=utf-8', '/styles.css': 'text/css; charset=utf-8' };
-function respond(res, status, obj) { res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }); res.end(JSON.stringify(obj)); }
-function authorized(req) {
-  if (!config.token) return config.host === '127.0.0.1' && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
-  const auth = req.headers.authorization || '';
-  const given = Buffer.from(auth.startsWith('Bearer ') ? auth.slice(7) : '');
-  const target = Buffer.from(config.token);
-  return target.length === given.length && timingSafeEqual(target, given);
+const mime={'.html':'text/html; charset=utf-8','.mjs':'text/javascript','.js':'text/javascript',
+  '.css':'text/css','.json':'application/json','.tsv':'text/tab-separated-values; charset=utf-8',
+  '.txt':'text/plain; charset=utf-8','.wasm':'application/wasm','.svg':'image/svg+xml'};
+const MiB=1024*1024;
+const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
+function respond(res,status,data) {
+  const audio=Buffer.isBuffer(data);
+  const bytes=audio?data:Buffer.from(JSON.stringify(data));
+  res.writeHead(status,{'Content-Type':audio?'audio/wav':'application/json; charset=utf-8',
+    'Content-Length':bytes.length,'Cache-Control':'no-store'});
+  res.end(bytes);
 }
-function checkRate(req) {
-  const ip = req.socket.remoteAddress || 'unknown'; const now = Date.now();
-  const hits = (requests.get(ip) || []).filter(t => now - t < 60000);
-  if (hits.length >= config.rateLimit) { requests.set(ip, hits); return false; }
-  hits.push(now); requests.set(ip, hits); return true;
+async function body(req,binary,limit) {
+  const size=Number(req.headers['content-length']||0);
+  if(size>limit) fail(413,'Tệp quá lớn.');
+  const parts=[];
+  let n=0;
+  for await(const chunk of req.iterator({destroyOnReturn:false})) {
+    n+=chunk.length;
+    if(n>limit) {req.resume();fail(413,'Tệp quá lớn.');}
+    parts.push(chunk);
+  }
+  const data=Buffer.concat(parts);
+  if(binary) return data;
+  const obj=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(data));
+  if(!obj||typeof obj!=='object'||Array.isArray(obj)) fail(400,'Cần đối tượng JSON.');
+  return obj;
 }
-setInterval(() => { const cutoff = Date.now() - 60000; for (const [k, v] of requests) {
-  const recent = v.filter(t => t > cutoff); if (recent.length) requests.set(k, recent); else requests.delete(k);
-} }, 60000).unref();
-async function readBody(req, limit) {
-  const chunks = []; let n = 0;
-  for await (const chunk of req) {
-    n += chunk.length; if (n > limit) throw new ProviderError('Nội dung vượt giới hạn', 413);
-    chunks.push(chunk);
+
+async function serve(req,res,path) {
+  if(path==='/'||path==='/voice') {
+    res.writeHead(308,{Location:'/voice/'});res.end();return;
   }
-  return Buffer.concat(chunks);
+  if(!path.startsWith('/voice/')) fail(404,'Không tìm thấy trang.');
+  let name=path.slice(7);
+  if(!name||name.endsWith('/')) name+='index.html';
+  if(name!=='sw.js'&&name!=='files.json'&&!Object.hasOwn(manifest,name)) fail(404,'Không tìm thấy tài nguyên.');
+  const filename=join(site,name);
+  const {size}=await stat(filename);
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; connect-src 'self'; media-src 'self' blob:; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'");
+  res.writeHead(200,{'Content-Type':mime[extname(name)]||'application/octet-stream',
+    'Content-Length':size,'Cache-Control':'no-cache'});
+  if(req.method==='HEAD') return res.end();
+  await pipeline(createReadStream(filename),res);
 }
-async function route(req, res) {
-  res.setHeader('x-content-type-options', 'nosniff');
-  res.setHeader('referrer-policy', 'no-referrer');
-  res.setHeader('x-frame-options', 'DENY');
-  res.setHeader('content-security-policy', "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; media-src 'self' blob:; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'");
-  const url = new URL(req.url, 'http://localhost');
-  if (req.method === 'GET' && url.pathname === '/api/health') return respond(res, 200, { ok: true, name: 'Bila AI Server', version: '1.0.0' });
-  if (req.method === 'GET' && ['/','/app.js','/styles.css'].includes(url.pathname)) {
-    const filename = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);
-    try { const data = await readFile(path.join(root, filename)); res.writeHead(200, { 'content-type': mime[url.pathname], 'cache-control': 'no-cache' }); res.end(data); }
-    catch { respond(res, 404, { error: 'Không tìm thấy tệp' }); }
-    return;
+
+const operations=new Map([
+  ['/api/v2/ir',encode],['/api/v2/p2g',p2g],['/api/v2/restore',restore],
+  ['/api/v2/speech',speak],['/api/v2/transcribe',transcribe],
+  ['/api/speech',speak],['/api/transcribe',transcribe]
+]);
+for(const op of ['ir','wav','restore','decode']) operations.set('/api/voice/'+op,input=>legacy(op,input));
+
+export function createServer({host='127.0.0.1',token='',rateLimit=30}={}) {
+  if((host!=='127.0.0.1'||token)&&token.trim().length<24) throw Error('Cần SERVER_TOKEN riêng tối thiểu 24 ký tự.');
+  if(!Number.isInteger(rateLimit)||rateLimit<1||rateLimit>600) throw Error('MAX_REQUESTS_PER_MINUTE phải từ 1 đến 600.');
+  const expected=Buffer.from('Bearer '+token);
+  const hits=new Map();
+  function authorize(req) {
+    const ip=req.socket.remoteAddress;
+    const authorization=Buffer.from(req.headers.authorization||'');
+    if(token) {
+      if(authorization.length!==expected.length||!timingSafeEqual(authorization,expected)) fail(401,'Cần Bearer token.');
+    } else if(ip!=='127.0.0.1'||! /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(req.headers.host||'')) {
+      fail(403,'Chỉ dùng trên máy cục bộ.');
+    }
+    if(req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host) fail(403,'Sai nguồn yêu cầu.');
+    const now=Date.now();
+    const recent=(hits.get(ip)||[]).filter(t=>now-t<60000);
+    if(recent.length>=rateLimit) fail(429,'Quá nhiều yêu cầu trong một phút.');
+    recent.push(now);hits.set(ip,recent);
+    if(hits.size>1000) for(const [k,v] of hits) if(now-v.at(-1)>=60000) hits.delete(k);
   }
-  if (req.method === 'GET' && url.pathname === '/voice') { res.writeHead(308,{location:'/voice/'});res.end();return; }
-  const voiceFiles = {'':'index.html','index.html':'index.html','reading.html':'reading.html','sw.js':'sw.js','assets/speech.css':'assets/speech.css','assets/speech.js':'assets/speech.js','assets/g2p-runtime.mjs':'assets/g2p-runtime.mjs','src/core.js':'src/core.js','src/audio.js':'src/audio.js','src/speech-ir.js':'src/speech-ir.js','vendor/cvnss4_0_converter.v5.js':'vendor/cvnss4_0_converter.v5.js'};
-  if(req.method==='GET'&&url.pathname.startsWith('/voice/')){
-    res.setHeader('content-security-policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' https://raw.githubusercontent.com; media-src 'self' blob:; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'");
-    const key=url.pathname.slice(7);
-    if(!Object.hasOwn(voiceFiles,key))return respond(res,404,{error:'Không tìm thấy tệp'});
-    const filename=voiceFiles[key],type=filename.endsWith('.html')?'text/html':filename.endsWith('.css')?'text/css':'text/javascript';
-    try{const data=await readFile(path.join(root,'voice',filename));res.writeHead(200,{'content-type':type+'; charset=utf-8','cache-control':'no-cache'});res.end(data);}catch{return respond(res,404,{error:'Không tìm thấy tệp'});}return;
+  async function handle(req,res) {
+    res.setHeader('X-Content-Type-Options','nosniff');
+    res.setHeader('Referrer-Policy','no-referrer');
+    res.setHeader('X-Frame-Options','DENY');
+    const path=new URL(req.url,'http://localhost').pathname;
+    if(req.method==='GET'&&path==='/api/health') return respond(res,200,about);
+    if(req.method==='GET'||req.method==='HEAD') return serve(req,res,path);
+    if(req.method!=='POST'||!operations.has(path)) fail(404,'Không tìm thấy API.');
+    authorize(req);
+    const type=(req.headers['content-type']||'').split(';')[0].trim().toLowerCase();
+    const audio=['audio/wav','audio/x-wav','application/octet-stream'].includes(type);
+    const binary=path.endsWith('/transcribe')||path.endsWith('/decode')||(path==='/api/v2/restore'&&audio);
+    if(binary?!audio:type!=='application/json') fail(415,'Kiểm tra Content-Type của WAV hoặc JSON.');
+    const input=await body(req,binary,binary?32*MiB:2*MiB);
+    const output=await operations.get(path)(input);
+    respond(res,200,output);
   }
-  if (!url.pathname.startsWith('/api/')) return respond(res, 404, { error: 'Không tìm thấy endpoint' });
-  if (!authorized(req)) return respond(res, 401, { error: 'API token không hợp lệ' });
-  if (!checkRate(req)) return respond(res, 429, { error: 'Quá nhiều yêu cầu; hãy thử lại sau' });
-  try {
-    if (req.method === 'GET' && url.pathname === '/api/config') return respond(res, 200, publicConfig());
-    if (req.method === 'GET' && url.pathname === '/api/usage') return respond(res, 200, stats.summary());
-    if (req.method === 'POST' && url.pathname === '/api/robot/plan') {
-      const data = JSON.parse((await readBody(req, 4000)).toString());
-      return respond(res, 200, planRobot(data.text));
-    }
-    if (req.method === 'POST' && ['/api/voice/ir','/api/voice/wav','/api/voice/restore'].includes(url.pathname)) {
-      const d=JSON.parse((await readBody(req,262144)).toString('utf8'));
-      let ir;
-      try{ir=url.pathname==='/api/voice/restore'?BilaIR.p2g(d):BilaIR.g2p(d.text,d.kind??'cqn');}
-      catch(e){throw new ProviderError(e.message,400);}
-      if(url.pathname!=='/api/voice/wav')return respond(res,200,ir);
-      const audio=Buffer.from(BilaIR.toWav(ir));
-      res.writeHead(200,{'content-type':'audio/wav','cache-control':'no-store','content-length':audio.length});res.end(audio);return;
-    }
-    if (req.method === 'POST' && url.pathname === '/api/voice/decode') {
-      const b=await readBody(req,9*1024*1024);
-      try{return respond(res,200,BilaIR.fromWav(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)));}
-      catch(e){throw new ProviderError(e.message,400);}
-    }
-    if (req.method === 'POST' && url.pathname === '/api/chat') {
-      const data = JSON.parse((await readBody(req, 25000)).toString());
-      if (typeof data.text !== 'string' || !data.text.trim() || data.text.length > 2500) throw new ProviderError('Văn bản phải dài từ 1 đến 2500 ký tự', 400);
-      const provider = data.provider || config.llm, mode = data.mode || 'chat';
-      if (!llmProviders.includes(provider) || !modes.includes(mode)) throw new ProviderError('Chế độ hoặc mô hình không hợp lệ', 400);
-      if (!stats.allowed() && provider !== 'demo') throw new ProviderError('Đã đạt ngưỡng chi phí LLM; cần kiểm tra ngân sách', 429);
-      const result = await chat({ text: data.text, history: data.history, mode, provider });
-      stats.record(provider, result.usage);
-      return respond(res, 200, { ...result, robot: mode === 'robot' ? planRobot(data.text) : null });
-    }
-    if (req.method === 'POST' && url.pathname === '/api/transcribe') {
-      const provider = url.searchParams.get('provider') || config.asr;
-      if (!asrProviders.includes(provider)) throw new ProviderError('ASR không hợp lệ', 400);
-      const type = String(req.headers['content-type'] || '').split(';')[0].trim();
-      const data = await readBody(req, config.maxAudioBytes);
-      return respond(res, 200, await transcribe(data, type, provider));
-    }
-    if (req.method === 'POST' && url.pathname === '/api/speech') {
-      const data = JSON.parse((await readBody(req, 6000)).toString());
-      if (typeof data.text !== 'string' || !data.text.trim() || data.text.length > config.maxTtsChars) throw new ProviderError('Nội dung TTS không hợp lệ hoặc quá dài', 400);
-      if (config.tts === 'off') throw new ProviderError('TTS đang tắt', 422);
-      const audio = await synthesize(data.text, data.voice);
-      res.writeHead(200, { 'content-type': 'audio/mpeg', 'cache-control': 'no-store', 'content-length': audio.length }); res.end(audio); return;
-    }
-    return respond(res, 404, { error: 'Không tìm thấy endpoint' });
-  } catch (e) {
-    if (e instanceof SyntaxError) return respond(res, 400, { error: 'JSON không hợp lệ' });
-    console.error(`[Bila] ${url.pathname}: ${e.message}`);
-    return respond(res, e.status || 500, { error: e instanceof ProviderError ? e.message : 'Lỗi máy chủ; xem nhật ký server' });
-  }
+  return http.createServer({requestTimeout:60000,headersTimeout:15000},(req,res)=>{
+    handle(req,res).catch(error=>{
+      if(res.headersSent) {res.destroy();return;}
+      const code=error.status||((error.code==='ENOENT'||error.code==='ERR_MODULE_NOT_FOUND')?503:400);
+      const message=error.status?error.message:code===503?'Chưa chuẩn bị mô hình.':'Kiểm tra dữ liệu, định dạng hoặc giới hạn đầu vào.';
+      respond(res,code,{error:message});
+    });
+  });
 }
-if (config.host !== '127.0.0.1' && !config.token) { console.error('SERVER_TOKEN bắt buộc khi lắng nghe trên mạng.'); process.exit(1); }
-const server = http.createServer((req, res) => { void route(req, res); });
-const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
-server.on('upgrade', (req, socket, head) => {
-  if (new URL(req.url, 'http://localhost').pathname !== '/xiaozhi' || !authorized(req)) { socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); socket.destroy(); return; }
-  wss.handleUpgrade(req, socket, head, ws => { wss.emit('connection', ws, req); });
-});
-wss.on('connection', (ws, req) => handleXiaozhi(ws, req, stats, checkRate));
-server.listen(config.port, config.host, () => console.log(`Bila AI Server: http://${config.host}:${config.port} | WS /xiaozhi | LLM=${config.llm} ASR=${config.asr}`));
+if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)) {
+  const host=process.env.HOST||'127.0.0.1',port=Number(process.env.PORT||3000);
+  createServer({host,token:process.env.SERVER_TOKEN||'',rateLimit:Number(process.env.MAX_REQUESTS_PER_MINUTE||30)})
+    .listen(port,host,()=>console.log('BilaVoice · http://'+host+':'+port+'/voice/'));
+}
