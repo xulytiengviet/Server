@@ -14,7 +14,7 @@
   for(const x of b)s+=abc[x%27]+abc[Math.floor(x/27)];return s;
  }
  function unpack(s){
-  if(typeof s!=='string'||s.length>6+2*MAX||!/^(VU|VC)[ A-Z]{4,}$/.test(s))throw Error('Khung IR lỗi');
+  if(typeof s!=='string'||s.length>6+2*MAX||s.length<6||!['VU','VC'].includes(s.slice(0,2))||/[^ A-Z]/.test(s))throw Error('Khung IR lỗi');
   let n=0;for(let i=0;i<4;i++)n+=abc.indexOf(s[2+i])*27**i;
   if(n>MAX||s.length!==6+2*n)throw Error('Sai độ dài IR');
   const b=new Uint8Array(n);for(let i=0;i<n;i++){const x=abc.indexOf(s[6+i*2])+27*abc.indexOf(s[7+i*2]);if(x>255)throw Error('Byte ngoài miền');b[i]=x;}
@@ -33,7 +33,8 @@
  function g2p(text,kind='cqn'){
   const symbols=pack(text,kind),unicode=kind==='cqn'?text:V.fromCvss(text.normalize('NFC')).cqn,cvnss=kind==='cvnss'?text:V.fromCqn(text.normalize('NFC')).cvss;
   const canonical=V.fromCvss(cvnss.normalize('NFC')).cqn;
-  return {schema,source:{kind,text},unicode,cvnss,canonical,canonicalExact:unicode===canonical,syllables:analyze(unicode),symbols,trits:C.symbolsToTrits(symbols)};
+  const ambiguities=(cvnss.match(/[a-z]+/gi)||[]).map(w=>V.inspectWord(w,'cvss')).filter(x=>x.ambiguous).map(x=>({code:x.input,selected:x.selected,candidates:x.candidates}));
+  return {schema,source:{kind,text},unicode,cvnss,canonical,canonicalExact:kind==='cqn'?unicode===canonical:null,ambiguities,syllables:analyze(unicode),symbols,trits:C.symbolsToTrits(symbols)};
  }
  function p2g(ir){if(!ir||ir.schema!==schema)throw Error('Sai phiên bản IR');const s=unpack(ir.symbols);return g2p(s.text,s.kind);}
  function toWav(ir){return A.wavBytes(A.synthesize(p2g(ir).symbols));}

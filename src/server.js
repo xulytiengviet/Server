@@ -53,8 +53,9 @@ async function route(req, res) {
     return;
   }
   if (req.method === 'GET' && url.pathname === '/voice') { res.writeHead(308,{location:'/voice/'});res.end();return; }
-  const voiceFiles = {'':'index.html','index.html':'index.html','reading.html':'reading.html','sw.js':'sw.js','assets/speech.css':'assets/speech.css','assets/speech.js':'assets/speech.js','src/core.js':'src/core.js','src/audio.js':'src/audio.js','src/speech-ir.js':'src/speech-ir.js','vendor/cvnss4_0_converter.v5.js':'vendor/cvnss4_0_converter.v5.js'};
+  const voiceFiles = {'':'index.html','index.html':'index.html','reading.html':'reading.html','sw.js':'sw.js','assets/speech.css':'assets/speech.css','assets/speech.js':'assets/speech.js','assets/g2p-runtime.mjs':'assets/g2p-runtime.mjs','src/core.js':'src/core.js','src/audio.js':'src/audio.js','src/speech-ir.js':'src/speech-ir.js','vendor/cvnss4_0_converter.v5.js':'vendor/cvnss4_0_converter.v5.js'};
   if(req.method==='GET'&&url.pathname.startsWith('/voice/')){
+    res.setHeader('content-security-policy', "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self' https://raw.githubusercontent.com; media-src 'self' blob:; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'");
     const key=url.pathname.slice(7);
     if(!Object.hasOwn(voiceFiles,key))return respond(res,404,{error:'Không tìm thấy tệp'});
     const filename=voiceFiles[key],type=filename.endsWith('.html')?'text/html':filename.endsWith('.css')?'text/css':'text/javascript';
@@ -71,7 +72,7 @@ async function route(req, res) {
       return respond(res, 200, planRobot(data.text));
     }
     if (req.method === 'POST' && ['/api/voice/ir','/api/voice/wav','/api/voice/restore'].includes(url.pathname)) {
-      const d=JSON.parse((await readBody(req,65536)).toString('utf8'));
+      const d=JSON.parse((await readBody(req,262144)).toString('utf8'));
       let ir;
       try{ir=url.pathname==='/api/voice/restore'?BilaIR.p2g(d):BilaIR.g2p(d.text,d.kind??'cqn');}
       catch(e){throw new ProviderError(e.message,400);}
